@@ -1,0 +1,11 @@
+.gcloudignore
+.git/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+.DS_Store
+interview/
+tests/
+*.md.bak

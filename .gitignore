@@ -1,0 +1,11 @@
+# 비밀값
+.env
+.env.*
+!.env.example
+
+# 로컬 환경
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+*.md.bak
