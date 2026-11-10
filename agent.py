@@ -8,6 +8,7 @@ from pathlib import Path
 
 import anthropic
 
+import media
 from tools import TOOLS, run_tool
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,6 @@ MAX_HISTORY = 30  # 사용자별로 남길 최근 메시지 수
 MAX_TOOL_ROUNDS = 5
 DEADLINE_SECONDS = 45  # 심사 기준 60초 무응답이면 케이스 종료
 TC_PATTERN = re.compile(r"\bTC\s*(?:ID)?\s*[:：=]?\s*([A-Za-z0-9][A-Za-z0-9._-]{0,99})", re.IGNORECASE)
-MEDIA_PATTERN = re.compile(r"\b(image|audio)\s*:\s*(https?://\S+)", re.IGNORECASE)
 FALLBACK = "죄송합니다. 잠시 문제가 생겼어요. 같은 내용을 한 번만 다시 보내 주시겠어요?"
 
 _client = None
@@ -112,19 +112,6 @@ def _fit(text: str) -> str:
     return cut[: end + 2].strip() if end > MAX_CHARS // 2 else cut.rstrip() + "…"
 
 
-def _user_content(text: str):
-    """'image: URL'은 이미지 블록으로 넘긴다. 음성은 들을 수 없으니 그 사실을 적어 둔다."""
-    blocks = []
-    for kind, url in MEDIA_PATTERN.findall(text):
-        if kind.lower() == "image":
-            blocks.append({"type": "image", "source": {"type": "url", "url": url}})
-    rest = MEDIA_PATTERN.sub(lambda m: "[이미지 첨부]" if m.group(1).lower() == "image"
-                             else "[음성 메시지 첨부: 내용을 들을 수 없음]", text).strip()
-    if not blocks:
-        return rest
-    return blocks + [{"type": "text", "text": rest or "[이미지 첨부]"}]
-
-
 def reply(user_key: str, text: str) -> str:
     started = time.monotonic()
     model = os.getenv("MODEL", "claude-sonnet-5-5")
@@ -133,6 +120,8 @@ def reply(user_key: str, text: str) -> str:
     system = [
         {"type": "text", "text": SYSTEM, "cache_control": {"type": "ephemeral", "ttl": "1h"}},
     ]
+    # 링크(사진·음성·파일)는 서버가 받아 판별한다. 락 밖에서 해서 같은 사용자의 다른 메시지를 막지 않는다.
+    content, text_only, media_count = media.prepare(text)
 
     with _user_lock(user_key):
         ctx = _contexts.setdefault(user_key, {})
@@ -143,7 +132,7 @@ def reply(user_key: str, text: str) -> str:
             ctx["tc_id"] = match.group(1)
             logger.info("TC ID 설정")
         previous = _histories.get(user_key, [])
-        messages = previous + [{"role": "user", "content": _user_content(text)}]
+        messages = previous + [{"role": "user", "content": content}]
         previous_tc = ctx.get("tc_id")
         state = f"현재 시각: {now}"
         if ctx.get("tc_id"):
@@ -151,8 +140,10 @@ def reply(user_key: str, text: str) -> str:
         system = system + [{"type": "text", "text": state}]
         tools_used = []
         cache_read = cache_write = fresh_input = output = 0
+        media_dropped = False
+        round_index = 0
         try:
-            for round_index in range(MAX_TOOL_ROUNDS + 1):
+            while round_index <= MAX_TOOL_ROUNDS:
                 remaining = DEADLINE_SECONDS - (time.monotonic() - started)
                 if remaining < 3:
                     raise TimeoutError("deadline")
@@ -170,7 +161,18 @@ def reply(user_key: str, text: str) -> str:
                 if effort:
                     params["output_config"] = {"effort": effort}
 
-                response = _get_client().with_options(timeout=remaining).messages.create(**params)
+                try:
+                    response = _get_client().with_options(timeout=remaining).messages.create(**params)
+                except anthropic.BadRequestError as error:
+                    if not media_count or media_dropped:
+                        raise
+                    # 미디어 때문에 거부됐을 수 있다: 이번 메시지만 글 버전으로 바꿔 같은 단계를 다시 한다.
+                    # 이미 실행한 도구 결과는 그대로 둔다 (처음부터 다시 하면 액션이 두 번 실행될 수 있다).
+                    logger.warning("미디어 포함 요청 거부; 글로 바꿔 재시도 media=%d message=%s",
+                                   media_count, str(error.message)[:200])
+                    messages[len(previous)] = {"role": "user", "content": text_only}
+                    media_dropped = True
+                    continue
                 usage = response.usage
                 cache_read += usage.cache_read_input_tokens or 0
                 cache_write += usage.cache_creation_input_tokens or 0
@@ -190,10 +192,14 @@ def reply(user_key: str, text: str) -> str:
                             "content": run_tool(block.name, block.input, ctx),
                         })
                 messages.append({"role": "user", "content": results})
+                round_index += 1
         except Exception as error:
+            detail = ""
+            if isinstance(error, anthropic.APIStatusError):
+                detail = f" status={error.status_code} message={str(error.message)[:200]}"
             logger.error(
-                "에이전트 실패; model=%s error=%s elapsed=%.1fs",
-                model, type(error).__name__, time.monotonic() - started,
+                "에이전트 실패; model=%s error=%s%s media=%d elapsed=%.1fs",
+                model, type(error).__name__, detail, media_count, time.monotonic() - started,
             )
             return FALLBACK
 
@@ -205,8 +211,9 @@ def reply(user_key: str, text: str) -> str:
         _histories[user_key] = _trim(_strip_thinking(messages))
 
     logger.info(
-        "에이전트 응답; model=%s rounds=%d tools=%s chars=%d elapsed=%.1fs tokens(in=%d cache_r=%d cache_w=%d out=%d)",
-        model, round_index + 1, ",".join(tools_used) or "-", len(answer), time.monotonic() - started,
+        "에이전트 응답; model=%s rounds=%d tools=%s media=%d%s chars=%d elapsed=%.1fs tokens(in=%d cache_r=%d cache_w=%d out=%d)",
+        model, round_index + 1, ",".join(tools_used) or "-", media_count, "(글로 대체)" if media_dropped else "",
+        len(answer), time.monotonic() - started,
         fresh_input, cache_read, cache_write, output,
     )
     return answer

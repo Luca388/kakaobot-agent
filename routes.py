@@ -60,12 +60,8 @@ async def webhook(payload: dict, request: Request, background_tasks: BackgroundT
                     user_key = _user_key(data)
                     if user_key == "unknown":
                         logger.warning("사용자 키를 찾지 못함; 대화 기록이 공유된다")
-                    message_type = str(data.get("type") or "")
-                    if message_type and message_type.lower() != "text":
-                        logger.info("Non-text message; type=%s", message_type)
-                        if content.startswith("http"):
-                            kind = "audio" if any(k in message_type.lower() for k in ("audio", "voice")) else "image"
-                            content = f"{kind}: {content}"
+                    # 사진·음성은 링크로 온다. `type`은 항상 MESSAGE_CREATE라 판별에 쓰지 않는다.
+                    # 링크 판별은 agent.reply 안에서 media.prepare가 한다 (응답 뒤 백그라운드).
                     if not content.strip():
                         # 빈 본문을 그대로 넘기면 모델 API가 거부해 안내 문구만 나간다
                         content = "(내용 없는 메시지)"
