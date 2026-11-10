@@ -12,10 +12,16 @@
    - `src/kakaotalk_native/` 아래 `ControlKakaoAX.swift`, `ReadKakaoAX.swift`(2곳), `SendKakao.swift`의 입력창 이름 목록에 "챗봇에게 메시지 입력"을 추가했다.
    - 확인: 구방만(예선 인물 챗봇) 방에서 메시지 52개 읽기, "." 전송과 봇 답장 수신.
 
-## 알려진 한계 (원본 동작, 도우미 쪽에서 처리)
+2. 말풍선 위치 `AXSide` (2026-11-11, `ReadKakaoAX.swift` `readRow`)
+   - `sender`가 항상 비어 있고, `AXButton "프로필"`은 봇이 연달아 보낸 메시지 중 첫 행에만 붙는다. 그래서 프로필만으로는 봇 메시지를 다 못 고른다.
+   - AXTextArea·AXImage 부분에 행 기준 왼쪽/오른쪽(`left`=상대, `right`=나)을 붙인다. 위치를 못 읽어도 읽기는 계속한다.
+3. 최근 행만 읽기 `tailRows` (2026-11-11, `ReadKakaoAX.swift` `run`)
+   - 읽기 요청에 `tailRows`를 주면 마지막 N행만 읽는다 (기본 1000). 구방만 기준 24행 0.9초, 60행 4초.
+   - kakaotalk-ax의 Python API는 이 값을 넘기지 않는다. `interview/helper.py`가 네이티브 읽기 도우미를 직접 부른다.
 
-- 전송 확인은 "텍스트가 정확히 1개 늘었는가"로 판단한다. 봇이 3초 안에 답하면 2개가 늘어 `outcome_unknown`이 된다. 실제 전송 여부는 보낸 문구가 기준 시점 뒤에 나타났는지로 다시 확인한다.
-- `sender` 값이 비어 있다. 상대(봇) 메시지 행에만 `AXButton "프로필"`이 있으므로 그걸로 구분한다.
+## 알려진 한계 (원본 동작, `interview/helper.py`에서 처리)
+
+- 원본 전송 확인은 "텍스트가 정확히 1개 늘었는가"로 판단한다. 봇이 3초 안에 답하면 2개가 늘어 `outcome_unknown`이 된다. 도우미는 네이티브 전송을 직접 부르고, 보낸 문구가 내 쪽(right) 새 메시지로 나타났는지로 확인한다.
 
 ## 원본 업데이트 받기
 

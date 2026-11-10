@@ -11,7 +11,7 @@ enum ReadFailure: Error { case blocked(String) }
 let started = ProcessInfo.processInfo.systemUptime
 var deadline = started + 8.0
 var uiActions = 0
-let maximumRows = 1000
+var maximumRows = 1000  // kakaobot: 요청의 tailRows로 줄일 수 있다
 var nodesVisited = 0
 var textBytes = 0
 var optionalAttributeFailures: [String: Int] = [:]
@@ -168,6 +168,10 @@ func readRow(_ row: AXUIElement, _ index: Int) throws -> [String: Any] {
         for name in ["AXTitle", "AXHelp"] {
             let text = textValue(attributes[name])
             if !text.isEmpty { part[name] = text; textBytes += text.utf8.count }
+        }
+        // kakaobot 추가: 말풍선이 행의 왼쪽(상대)인지 오른쪽(나)인지. 실패해도 읽기는 계속한다.
+        if role == "AXTextArea" || role == "AXImage", let box = try? frame(element), let line = try? frame(row), line.width > 0 {
+            part["AXSide"] = box.midX < line.midX ? "left" : "right"
         }
         try checkBudget()
         if part.count > 1 || role == "AXImage" || role == "AXLink" { parts.append(part) }
@@ -326,6 +330,8 @@ func run() throws -> [String: Any] {
           let action = request["action"] as? String, ["windows", "read", "attachment"].contains(action) else {
         throw ReadFailure.blocked("invalid_read_request")
     }
+    // kakaobot 추가: 최근 행만 읽어 큰 방에서도 빠르게 (인터뷰 도우미의 새 메시지 확인용)
+    if let tail = request["tailRows"] as? Int, tail > 0 { maximumRows = min(tail, 1000) }
     guard AXIsProcessTrusted() else { throw ReadFailure.blocked("accessibility_permission_required") }
     guard let app = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == "com.kakao.KakaoTalkMac" }) else {
         throw ReadFailure.blocked("app_not_running")

@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>인터뷰 현황</title>
+<style>
+:root {
+  --bg: #f6f6f3; --panel: #ffffff; --line: #e4e3dd; --text: #1f1f1c; --muted: #6f6e68;
+  --me: #fee500; --me-text: #1f1f1c; --bot: #ffffff;
+  --ok: #2f7d4f; --ok-bg: #e5f3ea; --wait: #8a5a00; --wait-bg: #fdf1d8;
+  --bad: #b3261e; --bad-bg: #fbe7e5; --info: #2d5b9a; --info-bg: #e6eef9;
+  --chat: #b2c7d9;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #151514; --panel: #1f1f1d; --line: #33322f; --text: #ecebe6; --muted: #a09f98;
+    --me: #e6cf00; --me-text: #1a1a18; --bot: #2a2a27;
+    --ok: #7fd3a0; --ok-bg: #1d3326; --wait: #f0c56a; --wait-bg: #3a2e14;
+    --bad: #f2a29b; --bad-bg: #3d1f1c; --info: #9cbcf0; --info-bg: #1d2a3d;
+    --chat: #2b3640;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", sans-serif; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 20px;
+  border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 2; }
+h1 { font-size: 17px; margin: 0; font-weight: 650; }
+.chip { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+.chip.ok { color: var(--ok); background: var(--ok-bg); }
+.chip.bad { color: var(--bad); background: var(--bad-bg); }
+.spacer { flex: 1; }
+#updated { color: var(--muted); font-size: 12px; }
+button { font: inherit; font-weight: 600; border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  padding: 7px 14px; border-radius: 8px; cursor: pointer; }
+button.stop { background: var(--bad); color: #fff; border-color: var(--bad); }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 14px 20px 0; }
+.stat { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+.stat b { display: block; font-size: 22px; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 12px; }
+main { display: grid; grid-template-columns: 260px minmax(0, 1fr) 320px; gap: 14px; padding: 14px 20px 20px;
+  height: calc(100vh - 150px); min-height: 420px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; display: flex;
+  flex-direction: column; min-height: 0; overflow: hidden; }
+section h2 { font-size: 13px; margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); color: var(--muted);
+  font-weight: 600; display: flex; justify-content: space-between; gap: 8px; }
+.scroll { overflow-y: auto; flex: 1; }
+.room { padding: 10px 14px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.room.active { background: var(--info-bg); }
+.room .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.room .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.badge.idle { color: var(--ok); background: var(--ok-bg); }
+.badge.waiting, .badge.sending { color: var(--wait); background: var(--wait-bg); }
+.badge.unknown { color: var(--bad); background: var(--bad-bg); }
+.meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--info); }
+.chat { background: var(--chat); padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.msg { max-width: 78%; padding: 7px 11px; border-radius: 12px; white-space: pre-wrap; word-break: break-word; }
+.msg.me { align-self: flex-end; background: var(--me); color: var(--me-text); border-top-right-radius: 4px; }
+.msg.bot, .msg.other { align-self: flex-start; background: var(--bot); border-top-left-radius: 4px; }
+.msg .when { display: block; font-size: 11px; opacity: .6; margin-top: 2px; }
+.note { align-self: center; font-size: 12px; padding: 3px 10px; border-radius: 999px; background: var(--panel);
+  color: var(--muted); text-align: center; max-width: 90%; }
+.note.bad { color: var(--bad); background: var(--bad-bg); }
+.note.ok { color: var(--ok); background: var(--ok-bg); }
+.feed div { padding: 8px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.feed .t { color: var(--muted); font-size: 11px; }
+.feed .who { font-weight: 600; }
+.feed .bad { color: var(--bad); }
+.empty { color: var(--muted); padding: 24px 14px; text-align: center; }
+@media (max-width: 1000px) {
+  main { grid-template-columns: 1fr; height: auto; }
+  section { max-height: 70vh; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  header, .stats, main { padding-left: 16px; padding-right: 16px; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>인터뷰 현황</h1>
+  <span id="mode" class="chip ok">전송 가능</span>
+  <span class="spacer"></span>
+  <span id="updated"></span>
+  <button id="pause" type="button">전송 일시 정지</button>
+</header>
+<div class="stats">
+  <div class="stat"><b id="s-rooms">0</b><span>인터뷰 방</span></div>
+  <div class="stat"><b id="s-sent">0</b><span>보낸 질문</span></div>
+  <div class="stat"><b id="s-wait">0</b><span>답 대기</span></div>
+  <div class="stat"><b id="s-bad">0</b><span>결과 불명 · 막힘</span></div>
+</div>
+<main>
+  <section><h2>방</h2><div id="rooms" class="scroll"></div></section>
+  <section><h2><span id="chat-title">대화</span><span id="chat-meta"></span></h2><div id="chat" class="scroll chat"></div></section>
+  <section><h2>최근 활동</h2><div id="feed" class="scroll feed"></div></section>
+</main>
+<script>
+const LABEL = { idle: "질문 가능", waiting: "답 대기", sending: "전송 중", unknown: "결과 불명" };
+const NOTE = {
+  sent: ["ok", "전송 확인"], blocked: ["bad", "전송 막힘"], unknown: ["bad", "전송 결과 불명"],
+  resolved: ["", "결과 정리"], warn: ["bad", "경고"], added: ["", "방 등록"], removed: ["", "등록 해제"],
+};
+let data = { rooms: {}, events: [], paused: false };
+let selected = null;
+try { selected = localStorage.getItem("room"); } catch (e) {}
+
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function hhmm(t) { return (t || "").slice(11, 19); }
+
+function render() {
+  const names = Object.keys(data.rooms);
+  if (!selected || !data.rooms[selected]) selected = names[0] || null;
+  const infos = Object.values(data.rooms);
+  document.getElementById("s-rooms").textContent = names.length;
+  document.getElementById("s-sent").textContent = infos.reduce((a, r) => a + (r.sent || 0), 0);
+  document.getElementById("s-wait").textContent = infos.filter(r => r.status === "waiting").length;
+  document.getElementById("s-bad").textContent =
+    infos.filter(r => r.status === "unknown").length + data.events.filter(e => e.type === "blocked").length;
+
+  const mode = document.getElementById("mode"), pause = document.getElementById("pause");
+  mode.textContent = data.paused ? "전송 일시 정지" : "전송 가능";
+  mode.className = "chip " + (data.paused ? "bad" : "ok");
+  pause.textContent = data.paused ? "전송 재개" : "전송 일시 정지";
+  pause.className = data.paused ? "" : "stop";
+  document.getElementById("updated").textContent = "갱신 " + new Date().toLocaleTimeString("ko-KR");
+
+  const rooms = document.getElementById("rooms");
+  rooms.replaceChildren();
+  if (!names.length) rooms.append(el("div", "empty", "등록된 방이 없습니다 (helper.py add)"));
+  for (const name of names) {
+    const r = data.rooms[name];
+    const card = el("div", "room" + (name === selected ? " active" : ""));
+    const top = el("div", "top");
+    top.append(el("span", "name", name), el("span", "badge " + r.status, LABEL[r.status] || r.status));
+    const q = r.quota;
+    card.append(top, el("div", "meta",
+      `보냄 ${r.sent || 0} · 질문수 ${q ? q.used + "/" + q.limit : "-"} · 발굴율 ${r.rate ?? "-"}${r.rate != null ? "%" : ""}`));
+    if (q) { const bar = el("div", "bar"), fill = el("i"); fill.style.width = Math.min(100, q.used / q.limit * 100) + "%"; bar.append(fill); card.append(bar); }
+    card.onclick = () => { selected = name; try { localStorage.setItem("room", name); } catch (e) {} render(); };
+    rooms.append(card);
+  }
+
+  const chat = document.getElementById("chat");
+  const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+  chat.replaceChildren();
+  document.getElementById("chat-title").textContent = selected ? selected : "대화";
+  const r = selected && data.rooms[selected];
+  document.getElementById("chat-meta").textContent = r && r.pending && !r.pending.confirmed
+    ? "보내는 중: " + r.pending.text.slice(0, 30) : "";
+  const events = data.events.filter(e => e.room === selected);
+  if (!events.length) chat.append(el("div", "empty", "아직 기록이 없습니다"));
+  for (const e of events) {
+    if (["me", "bot", "other"].includes(e.type)) {
+      const m = el("div", "msg " + e.type, e.text);
+      m.append(el("span", "when", (e.type === "other" ? "보낸 사람 불명 · " : "") + (e.time || hhmm(e.t))));
+      chat.append(m);
+    } else if (NOTE[e.type]) {
+      const [cls, label] = NOTE[e.type];
+      const extra = e.reason ? ` (${e.reason})` : e.type === "resolved" ? `: ${e.text}` : "";
+      chat.append(el("div", "note " + cls, `${hhmm(e.t)} ${label}${extra}`));
+    }
+  }
+  if (atBottom) chat.scrollTop = chat.scrollHeight;
+
+  const feed = document.getElementById("feed");
+  feed.replaceChildren();
+  const recent = data.events.filter(e => e.type !== "sent").slice(-60).reverse();
+  if (!recent.length) feed.append(el("div", "empty", "활동 없음"));
+  for (const e of recent) {
+    const row = el("div");
+    const who = { me: "나 →", bot: "봇 ←", other: "? ←" }[e.type] || (NOTE[e.type] ? NOTE[e.type][1] : e.type === "pause" ? "일시 정지" : e.type === "resume" ? "재개" : e.type);
+    row.append(el("div", "t", `${hhmm(e.t)} ${e.room || ""}`));
+    const line = el("div");
+    line.append(el("span", "who" + (["blocked", "unknown", "warn"].includes(e.type) ? " bad" : ""), who + " "),
+      document.createTextNode((e.text || "").slice(0, 80)));
+    row.append(line);
+    feed.append(row);
+  }
+}
+
+async function refresh() {
+  try {
+    const res = await fetch("/api/state", { cache: "no-store" });
+    data = await res.json();
+    render();
+  } catch (e) {
+    document.getElementById("updated").textContent = "서버 연결 안 됨";
+  }
+}
+
+document.getElementById("pause").onclick = async () => {
+  await fetch("/api/pause", { method: "POST", headers: { "Content-Type": "application/json", "X-Dashboard": "1" },
+    body: JSON.stringify({ paused: !data.paused }) });
+  refresh();
+};
+refresh();
+setInterval(refresh, 2000);
+</script>
+</body>
+</html>

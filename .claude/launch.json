@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "interview-dashboard",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["interview/dashboard.py", "--port", "8765"],
+      "port": 8765
+    }
+  ]
+}

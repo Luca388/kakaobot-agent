@@ -10,3 +10,4 @@ __pycache__/
 .DS_Store
 *.md.bak
 .venv-kax/
+interview/live/
