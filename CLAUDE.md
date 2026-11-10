@@ -15,6 +15,7 @@ AI_TOP_100 [2026] 예선 제출용 AI 에이전트. 카카오톡 봇 API(웹훅)
 - `main.py`: FastAPI 앱
 - `routes.py`: `GET /` 상태 확인, `POST /webhook` 수신
 - `kakao.py`: 메시지 콜백 API 호출 (표준 라이브러리 `urllib`)
+- `vendor/kakaotalk-ax/`: 카카오톡 Mac 앱 AX 도구 사본 (본선 인터뷰용, 배포 제외). 출처·수정 내역은 `VENDOR.md`. 실행 환경은 `.venv-kax`.
 - `docs/kakao-bot-api.md`: 카카오 봇 API 요약. **봇 API 관련 내용은 웹보다 이 파일을 먼저 본다.** 없는 내용은 공식 문서에서 찾고 이 파일에 보충한다.
 
 흐름: 웹훅 수신 → 즉시 `204` → `BackgroundTasks`에서 응답 생성 → `/v1/bot/callback`으로 답장.

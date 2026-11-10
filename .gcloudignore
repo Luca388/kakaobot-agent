@@ -9,3 +9,5 @@ __pycache__/
 interview/
 tests/
 *.md.bak
+vendor/
+.venv-kax/
