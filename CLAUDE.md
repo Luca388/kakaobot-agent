@@ -83,7 +83,10 @@ API 자체의 제약:
 
 - 프로젝트 `kakaobot-513106`, 리전 `asia-northeast3`, 서비스 `kakaobot`
 - 과금: 인스턴스 기반 (`--no-cpu-throttling`). 1초 응답 제한 때문에 대회·심사 기간에는 최소 인스턴스 1.
-- **지금은 최소 인스턴스 0** (예선 심사 뒤 비용 절약). 본선 전에 배포하면서 1로 올린다.
+- **지금은 최소 인스턴스 0** (2026-11-11). **2026-11-20(본선 전날)에 1로 올린다.**
+- 최소 인스턴스는 **서비스 단위 `--min`**으로만 조정한다. 리비전 단위 `--min-instances`와 따로 논다.
+  예선 뒤 `--min-instances 0`만 내리고 서비스의 `minScale: 1`이 남아, 10/31~11/11 인스턴스가 24시간 켜진 채 과금됐다.
+  확인: `gcloud run services describe kakaobot --region asia-northeast3 --format=json | grep -i minScale` (안 나오면 0).
 - 결제 계정은 GCP 콘솔에서 확인 (크레딧 잔액은 CLI로 안 나온다). ₩0 알림 예산만 있고 정지 상한은 없다.
 
 배포 (빌드 약 1분):
@@ -94,7 +97,7 @@ gcloud run deploy kakaobot \
   --source . \
   --region asia-northeast3 \
   --no-cpu-throttling \
-  --min-instances 1 \
+  --min 1 \
   --max-instances 1 \
   --set-build-env-vars 'GOOGLE_ENTRYPOINT=uvicorn main:app --host 0.0.0.0 --port 8080'
 ```
@@ -113,7 +116,11 @@ gcloud run revisions list --service kakaobot --region asia-northeast3
 gcloud run services update-traffic kakaobot --region asia-northeast3 --to-revisions=<리비전>=100
 ```
 
-대회가 끝나면 비용 끄기: `gcloud run services update kakaobot --region asia-northeast3 --min-instances 0`
+대회가 끝나면 비용 끄기 (재배포 없음, 끈 뒤 위 확인 명령으로 minScale이 없는지 본다):
+
+```bash
+gcloud run services update kakaobot --region asia-northeast3 --min 0
+```
 
 ## 작업 방식
 
