@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("MEDIA_ALLOW_PRIVATE", "1")  # 테스트 서버가 127.0.0.1이다
+os.environ.setdefault("STT", "0")  # 기본은 실제 Google 호출 없이. 받아쓰기는 SttTest에서 가짜로 확인
 
 import anthropic  # noqa: E402
 
@@ -121,6 +122,35 @@ class MediaTest(unittest.TestCase):
         self.assertEqual(count, 2)  # 사진, PDF. 4번째 링크는 MAX_LINKS(3) 밖이라 받지 않는다
         self.assertIn("[첨부 2: 음성 메시지, 내용 확인 불가]", content[-1]["text"])
         self.assertIn("clip.mp4", content[-1]["text"])
+
+
+class SttTest(MediaTest):
+    """받아쓰기 결과에 따라 음성 첨부 설명이 바뀌는지. transcribe는 가짜로 바꾼다."""
+
+    def setUp(self):
+        self.original = (media.STT_ENABLED, media.transcribe)
+        media.STT_ENABLED = True
+        media.transcribe = lambda data, timeout: None  # 물려받은 MediaTest 테스트가 실제 Google을 부르지 않게
+
+    def tearDown(self):
+        media.STT_ENABLED, media.transcribe = self.original
+
+    def test_transcript_goes_into_text(self):
+        media.transcribe = lambda data, timeout: '수박이 깨져서 "왔어요"'
+        content, text_only, count = self.prepare("음성이요 BASE/voice.m4a")
+        self.assertEqual(count, 0)
+        self.assertEqual(content, "음성이요 [첨부 1: 음성 메시지, 받아쓴 내용: \"수박이 깨져서 '왔어요'\"]")
+        self.assertEqual(text_only, content)  # 미디어 거부 재시도 때도 받아쓴 내용은 남는다
+
+    def test_failure_and_silence(self):
+        media.transcribe = lambda data, timeout: None
+        self.assertIn("음성 메시지, 내용 확인 불가", self.prepare("BASE/voice.mp3")[0])
+        media.transcribe = lambda data, timeout: ""
+        self.assertIn("알아들을 수 있는 말 없음", self.prepare("BASE/voice.mp3")[0])
+
+    def test_video_not_transcribed(self):
+        media.transcribe = lambda data, timeout: self.fail("영상은 받아쓰지 않는다")
+        self.assertIn("동영상, 내용 확인 불가", self.prepare("BASE/clip.mp4")[0])
 
 
 def fake_response(stop_reason, blocks):

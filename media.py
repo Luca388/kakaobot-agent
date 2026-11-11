@@ -7,19 +7,23 @@ Claude가 링크를 못 열거나(403·만료) 이미지가 아니어서(음성 
 - 서버가 링크를 받아 파일 첫 바이트(시그니처)와 Content-Type으로 종류를 판별한다.
 - 이미지(jpeg·png·gif·webp, 5MB 이하) → base64 이미지 블록
 - PDF → base64 문서 블록
-- 음성·영상·기타·받기 실패 → 블록 없이 "[첨부 n: 음성 메시지, 내용 확인 불가]" 같은 설명 글
+- 음성(m4a·mp3·wav·amr 등) → Google Speech-to-Text v2로 받아쓰기 → "[첨부 n: 음성 메시지, 받아쓴 내용: "…"]"
+  (Claude API는 음성 입력을 받지 않는다. 받아쓰기 실패 시 "내용 확인 불가")
+- 영상·기타·받기 실패 → 블록 없이 "[첨부 n: 동영상, 내용 확인 불가]" 같은 설명 글
 - 링크 자리는 본문에서 "[첨부 n: …]"로 바꾼다 (모델이 열 수 없는 링크를 근거로 삼지 않게).
 
-로그에는 종류·호스트·Content-Type·크기·상태만 남긴다. 링크 전체와 본문은 남기지 않는다.
+로그에는 종류·호스트·Content-Type·크기·상태만 남긴다. 링크 전체와 본문, 받아쓴 내용은 남기지 않는다.
 표준 라이브러리만 쓴다.
 """
 
 import base64
 import ipaddress
+import json
 import logging
 import os
 import re
 import socket
+import subprocess
 import time
 import urllib.error
 import urllib.request
@@ -36,6 +40,19 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024   # Claude API 이미지 한도
 USER_AGENT = "Mozilla/5.0 (compatible; kakaobot-media/1.0)"
 # 내부 주소(메타데이터 서버, 사설망, localhost)는 받지 않는다. 테스트에서만 1로 켠다.
 ALLOW_PRIVATE = os.getenv("MEDIA_ALLOW_PRIVATE") == "1"
+
+# 음성 받아쓰기 (Google Speech-to-Text v2). 2026-11-11 실측: 한국어 chirp_3는 asia-* 리전에서 막혀 있고
+# us에서 1.7~2.2초, 숫자 정확. global/long은 1.7초지만 "1402,031"처럼 숫자에 쉼표를 넣었다.
+# 인증: Cloud Run은 메타데이터 서버 토큰(서비스 계정에 roles/speech.client 필요), 로컬은 gcloud 로그인 토큰.
+STT_ENABLED = os.getenv("STT", "1") != "0"
+STT_PROJECT = os.getenv("STT_PROJECT", "kakaobot-513106")
+STT_REGION = os.getenv("STT_REGION", "us")
+STT_MODEL = os.getenv("STT_MODEL", "chirp_3")
+STT_LANGUAGE = os.getenv("STT_LANGUAGE", "ko-KR")
+STT_BUDGET = 10                     # 한 메시지의 받아쓰기에 쓸 최대 시간 (초)
+MAX_STT_BYTES = 10 * 1024 * 1024    # 동기 인식 한도 10MB·60초
+MAX_TRANSCRIPT = 1000
+METADATA_TOKEN = "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token"
 
 IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 LABEL = {"image": "사진", "pdf": "PDF 문서", "audio": "음성 메시지", "video": "동영상",
@@ -122,6 +139,65 @@ def fetch(url: str, timeout: float) -> tuple[bytes | None, str, int]:
         return None, "", 0
 
 
+NO_PROXY = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # 메타데이터 서버는 프록시를 거치지 않는다
+_token = {"value": "", "expires": 0.0}
+
+
+def access_token() -> str | None:
+    """Google API 토큰. Cloud Run이면 메타데이터 서버, 아니면 gcloud 로그인. 만료 1분 전까지 재사용."""
+    if _token["value"] and time.time() < _token["expires"]:
+        return _token["value"]
+    if os.getenv("K_SERVICE"):  # Cloud Run이 넣어 주는 변수
+        try:
+            request = urllib.request.Request(METADATA_TOKEN, headers={"Metadata-Flavor": "Google"})
+            with NO_PROXY.open(request, timeout=2) as response:
+                data = json.load(response)
+            value, ttl = data["access_token"], int(data.get("expires_in", 300))
+        except Exception as error:
+            logger.warning("Google 토큰 실패; metadata=%s", type(error).__name__)
+            return None
+    else:
+        # 로컬: gcloud 로그인 토큰. (macOS에서 urllib 프록시 탐지가 먼저 돌면 이 자식 프로세스가 죽었다)
+        try:
+            done = subprocess.run(["gcloud", "auth", "print-access-token"], capture_output=True, text=True, timeout=10)
+        except Exception as error:
+            logger.warning("Google 토큰 실패; gcloud=%s", type(error).__name__)
+            return None
+        value, ttl = done.stdout.strip(), 1800
+        if done.returncode or not value:
+            logger.warning("Google 토큰 실패; gcloud_exit=%d", done.returncode)
+            return None
+    _token.update(value=value, expires=time.time() + ttl - 60)
+    return value
+
+
+def transcribe(data: bytes, timeout: float) -> str | None:
+    """음성을 글로. 실패하면 None, 말이 없으면 빈 문자열."""
+    token = access_token()
+    if not token:
+        logger.warning("음성 받아쓰기 불가; Google 토큰 없음")
+        return None
+    host = "speech.googleapis.com" if STT_REGION == "global" else f"{STT_REGION}-speech.googleapis.com"
+    url = f"https://{host}/v2/projects/{STT_PROJECT}/locations/{STT_REGION}/recognizers/_:recognize"
+    body = json.dumps({"config": {"autoDecodingConfig": {}, "languageCodes": [STT_LANGUAGE], "model": STT_MODEL},
+                       "content": base64.standard_b64encode(data).decode()}).encode()
+    request = urllib.request.Request(url, body, {"Authorization": f"Bearer {token}", "Content-Type": "application/json"})
+    started = time.monotonic()
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            result = json.load(response)
+    except urllib.error.HTTPError as error:
+        logger.warning("음성 받아쓰기 실패; status=%d region=%s model=%s", error.code, STT_REGION, STT_MODEL)
+        return None
+    except Exception as error:
+        logger.warning("음성 받아쓰기 실패; error=%s", type(error).__name__)
+        return None
+    text = " ".join(r["alternatives"][0].get("transcript", "") for r in result.get("results", []) if r.get("alternatives"))
+    text = " ".join(text.split())[:MAX_TRANSCRIPT]
+    logger.info("음성 받아쓰기; chars=%d elapsed=%.1fs", len(text), time.monotonic() - started)
+    return text
+
+
 def prepare(text: str) -> tuple[list | str, str, int]:
     """(모델에 넘길 content, 블록을 뺀 글 버전, 넣은 미디어 블록 수).
 
@@ -131,6 +207,7 @@ def prepare(text: str) -> tuple[list | str, str, int]:
     if not urls:
         return text, text, 0
     started = time.monotonic()
+    stt_spent = 0.0
     blocks, labels = [], {}
     for index, url in enumerate(urls, 1):
         remaining = TOTAL_BUDGET - (time.monotonic() - started)
@@ -157,6 +234,17 @@ def prepare(text: str) -> tuple[list | str, str, int]:
             labels[url] = f"[첨부 {index}: {label}, 위 문서 {len(blocks)}번]"
         elif kind == "image":
             labels[url] = f"[첨부 {index}: {label}, 너무 커서 내용 확인 불가]"
+        elif kind == "audio" and STT_ENABLED and len(data) <= MAX_STT_BYTES and STT_BUDGET - stt_spent >= 2:
+            stt_started = time.monotonic()
+            heard = transcribe(data, STT_BUDGET - stt_spent)
+            stt_spent += time.monotonic() - stt_started
+            if heard is None:
+                labels[url] = f"[첨부 {index}: {label}, 내용 확인 불가]"
+            elif not heard:
+                labels[url] = f"[첨부 {index}: {label}, 알아들을 수 있는 말 없음]"
+            else:
+                heard = heard.replace('"', "'")
+                labels[url] = f'[첨부 {index}: {label}, 받아쓴 내용: "{heard}"]'
         elif kind == "html":
             labels[url] = f"[첨부 {index}: 링크({host}), 내용 확인 불가]"
         else:

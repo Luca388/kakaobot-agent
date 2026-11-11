@@ -26,7 +26,7 @@ AI_TOP_100 [2026] 대회용 카카오톡 AI 에이전트. 카카오톡 봇 API(�
 - `routes.py`: `GET /` 상태 확인, `POST /webhook` 수신
 - `agent.py`: Claude 호출, 도구 루프, 사용자별 기록, 미디어 거부 시 글로 재시도
 - `tools.py`: 액션 API 도구 (예선 도메인 값 일부 하드코딩: DEFAULT_BASE, TC_HEADER, HOLIDAYS)
-- `media.py`: 메시지 속 링크(사진·PDF·음성 등)를 서버가 받아 판별해 Claude 블록이나 설명 글로 바꾼다. 테스트 `tests/test_media.py`
+- `media.py`: 메시지 속 링크(사진·PDF·음성 등)를 서버가 받아 판별해 Claude 블록이나 설명 글로 바꾼다. 음성은 Google Speech-to-Text(`us`, `chirp_3`)로 받아쓴다. 테스트 `tests/test_media.py`
 - `kakao.py`: 메시지 콜백 API 호출 (표준 라이브러리 `urllib`)
 - `prompts/agent.md`: 봇 시스템 프롬프트 (행동 규칙)
 - `knowledge/*.md`: 봇이 근거로 쓰는 사실 데이터 (모두 시스템 프롬프트에 붙는다)
