@@ -8,7 +8,9 @@ from pathlib import Path
 
 import anthropic
 
+import domain
 import media
+import transcript
 from tools import TOOLS, run_tool
 
 logger = logging.getLogger(__name__)
@@ -19,6 +21,7 @@ MAX_CHARS = 480  # 심사 기준 말풍선당 500자 초과는 평가 제외
 MAX_HISTORY = 30  # 사용자별로 남길 최근 메시지 수
 MAX_TOOL_ROUNDS = 5
 DEADLINE_SECONDS = 45  # 심사 기준 60초 무응답이면 케이스 종료
+CALL_TIMEOUT = 25  # 모델 호출 1번의 상한. 주 모델이 멈춰도 대체 모델에 넘길 시간을 남긴다
 TC_PATTERN = re.compile(r"\bTC\s*(?:ID)?\s*[:：=]?\s*([A-Za-z0-9][A-Za-z0-9._-]{0,99})", re.IGNORECASE)
 FALLBACK = "죄송합니다. 잠시 문제가 생겼어요. 같은 내용을 한 번만 다시 보내 주시겠어요?"
 
@@ -47,9 +50,10 @@ SYSTEM = _load_system()
 
 
 def _story_now() -> datetime:
-    """세계관 날짜(STORY_DATE, 기본 2037-06-30)에 실제 KST 시각을 붙인다. 비우면 실제 날짜."""
+    """세계관 날짜(domain.json의 story_date, 환경변수 STORY_DATE가 우선)에 실제 KST 시각을 붙인다.
+    domain.json의 story_date가 빈 문자열이면 실제 날짜."""
     now = datetime.now(KST)
-    story_date = os.getenv("STORY_DATE", "2037-06-30").strip()
+    story_date = domain.get("story_date", "")
     if not story_date:
         return now
     date = datetime.strptime(story_date, "%Y-%m-%d")
@@ -100,6 +104,23 @@ def _strip_thinking(messages: list) -> list:
     return cleaned
 
 
+def _fallback_model(model: str) -> str:
+    """주 모델이 과부하·장애일 때 쓸 모델. FALLBACK_MODEL을 비우면(빈 값) 대체하지 않는다."""
+    fallback = os.getenv("FALLBACK_MODEL")
+    if fallback is None:
+        fallback = "claude-haiku-5-5" if model != "claude-haiku-5-5" else "claude-sonnet-5-5"
+    fallback = fallback.strip()
+    return "" if fallback == model else fallback
+
+
+def _should_fallback(error: Exception) -> bool:
+    """다른 모델로 바꾸면 나아질 수 있는 오류: 과부하(529)·5xx·429·404(모델 이름 오타)·연결 실패·시간 초과.
+    400(요청 형식)·401·403(키)은 모델을 바꿔도 같으니 제외한다."""
+    if isinstance(error, (anthropic.APIConnectionError, TimeoutError)):  # APITimeoutError 포함
+        return True
+    return isinstance(error, anthropic.APIStatusError) and (error.status_code >= 500 or error.status_code in (404, 429))
+
+
 def _fit(text: str) -> str:
     """카톡에서 깨지는 마크다운을 걷어내고 MAX_CHARS 안으로 줄인다."""
     text = re.sub(r"\*\*(.+?)\*\*", r"\1", text)
@@ -138,9 +159,11 @@ def reply(user_key: str, text: str) -> str:
         if ctx.get("tc_id"):
             state += f"\nTC ID {ctx['tc_id']}는 이미 저장됨 (set_test_case_id 호출 불필요)"
         system = system + [{"type": "text", "text": state}]
-        tools_used = []
+        tools_used, steps = [], []
         cache_read = cache_write = fresh_input = output = 0
         media_dropped = False
+        fallback = _fallback_model(model)
+        switched = ""  # 대체 모델로 바꾼 이유 (오류 종류)
         round_index = 0
         try:
             while round_index <= MAX_TOOL_ROUNDS:
@@ -162,7 +185,7 @@ def reply(user_key: str, text: str) -> str:
                     params["output_config"] = {"effort": effort}
 
                 try:
-                    response = _get_client().with_options(timeout=remaining).messages.create(**params)
+                    response = _get_client().with_options(timeout=min(remaining, CALL_TIMEOUT)).messages.create(**params)
                 except anthropic.BadRequestError as error:
                     if not media_count or media_dropped:
                         raise
@@ -172,6 +195,17 @@ def reply(user_key: str, text: str) -> str:
                                    media_count, str(error.message)[:200])
                     messages[len(previous)] = {"role": "user", "content": text_only}
                     media_dropped = True
+                    continue
+                except Exception as error:
+                    if switched or not fallback or not _should_fallback(error):
+                        raise
+                    # 같은 단계를 대체 모델로 다시 한다. 이미 실행한 도구는 다시 실행하지 않는다.
+                    # thinking 블록은 만든 모델에 묶이므로 걷어낸다.
+                    switched = type(error).__name__
+                    logger.warning("주 모델 실패; 대체 모델로 재시도 model=%s fallback=%s error=%s",
+                                   model, fallback, switched)
+                    model = fallback
+                    messages[:] = _strip_thinking(messages)
                     continue
                 usage = response.usage
                 cache_read += usage.cache_read_input_tokens or 0
@@ -186,10 +220,13 @@ def reply(user_key: str, text: str) -> str:
                 for block in response.content:
                     if block.type == "tool_use":
                         tools_used.append(block.name)
+                        result = run_tool(block.name, block.input, ctx)
+                        steps.append({"tool": block.name, "args": transcript.mask(block.input),
+                                      "result": transcript.mask(result[:800])})
                         results.append({
                             "type": "tool_result",
                             "tool_use_id": block.id,
-                            "content": run_tool(block.name, block.input, ctx),
+                            "content": result,
                         })
                 messages.append({"role": "user", "content": results})
                 round_index += 1
@@ -201,6 +238,9 @@ def reply(user_key: str, text: str) -> str:
                 "에이전트 실패; model=%s error=%s%s media=%d elapsed=%.1fs",
                 model, type(error).__name__, detail, media_count, time.monotonic() - started,
             )
+            transcript.record(user_key, tc=ctx.get("tc_id"), model=model, fallback_from=switched or None,
+                              user_text=transcript.mask(text_only), steps=steps, answer=FALLBACK,
+                              error=type(error).__name__, elapsed=round(time.monotonic() - started, 1))
             return FALLBACK
 
         answer = "".join(b.text for b in response.content if b.type == "text")
@@ -210,10 +250,14 @@ def reply(user_key: str, text: str) -> str:
             messages = messages[len(previous):]
         _histories[user_key] = _trim(_strip_thinking(messages))
 
+    elapsed = time.monotonic() - started
     logger.info(
-        "에이전트 응답; model=%s rounds=%d tools=%s media=%d%s chars=%d elapsed=%.1fs tokens(in=%d cache_r=%d cache_w=%d out=%d)",
-        model, round_index + 1, ",".join(tools_used) or "-", media_count, "(글로 대체)" if media_dropped else "",
-        len(answer), time.monotonic() - started,
+        "에이전트 응답; model=%s%s rounds=%d tools=%s media=%d%s chars=%d elapsed=%.1fs tokens(in=%d cache_r=%d cache_w=%d out=%d)",
+        model, f"(대체, {switched})" if switched else "", round_index + 1, ",".join(tools_used) or "-",
+        media_count, "(글로 대체)" if media_dropped else "", len(answer), elapsed,
         fresh_input, cache_read, cache_write, output,
     )
+    transcript.record(user_key, tc=ctx.get("tc_id"), model=model, fallback_from=switched or None,
+                      user_text=transcript.mask(text_only), steps=steps, answer=transcript.mask(answer),
+                      media=media_count, elapsed=round(elapsed, 1))
     return answer

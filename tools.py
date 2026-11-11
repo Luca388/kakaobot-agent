@@ -10,10 +10,10 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
+import domain
+
 logger = logging.getLogger(__name__)
 SPEC_PATH = Path(__file__).parent / "docs" / "action-openapi.json"
-DEFAULT_BASE = "https://action-api.example.com"
-TC_HEADER = "X-Aitop100-Test-Case-Id"
 TC_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 EXCLUDED_PATHS = {"/api/action-data/reset"}  # 초기화는 모델에게 주지 않는다
 
@@ -24,7 +24,9 @@ def _dumps(value) -> str:
 
 def call_action(method: str, path: str, tc_id: str, params: dict | None = None, body: dict | None = None) -> str:
     """액션 API를 호출하고 응답 본문을 문자열로 돌려준다. 실패해도 모델이 읽을 수 있게 문자열로 준다."""
-    base = os.getenv("ACTION_API_BASE", "").strip().rstrip("/") or DEFAULT_BASE
+    base = (domain.get("action_api_base") or "").rstrip("/")
+    if not base:
+        return _dumps({"error": "액션 API 주소가 설정되지 않았습니다"})
     token = os.getenv("ACTION_API_TOKEN", "").strip()
     if not token:
         return _dumps({"error": "액션 API 토큰이 설정되지 않았습니다"})
@@ -36,7 +38,7 @@ def call_action(method: str, path: str, tc_id: str, params: dict | None = None, 
         "User-Agent": "kakaobot/1.0",
     }
     if tc_id:
-        headers[TC_HEADER] = tc_id
+        headers[domain.get("tc_header", "X-Aitop100-Test-Case-Id")] = tc_id
     url = base + path + ("?" + urlencode(params) if params else "")
     data = _dumps(body).encode("utf-8") if body is not None else None
     route = re.sub(r"/[^/]*\d[^/]*", "/:id", path)  # 로그에는 식별자를 남기지 않는다
@@ -151,10 +153,8 @@ HANDLERS["set_test_case_id"] = _set_test_case_id
 
 
 
-HOLIDAYS = {  # 영업일·공휴일 달력 (2037)
-    "2037-05-06", "2037-05-25", "2037-06-06", "2037-08-15", "2037-08-17", "2037-09-23",
-    "2037-09-24", "2037-09-25", "2037-10-03", "2037-10-05", "2037-10-09", "2037-12-25",
-}
+HOLIDAYS = set(domain.get("holidays", []))  # 영업일·공휴일 달력 (domain.json)
+SHIP_WEEKDAYS = set(domain.get("ship_weekdays", []))  # 출고 요일, 월=0
 WEEKDAYS = "월화수목금토일"
 
 
@@ -164,7 +164,7 @@ def _is_business_day(day) -> bool:
 
 def _label(day) -> str:
     kind = "영업일" if _is_business_day(day) else "휴무"
-    ship = "출고일" if _is_business_day(day) and day.weekday() in (0, 2, 4) else "출고 없음"
+    ship = "출고일" if _is_business_day(day) and day.weekday() in SHIP_WEEKDAYS else "출고 없음"
     return f"{day.isoformat()}({WEEKDAYS[day.weekday()]}, {kind}, {ship})"
 
 

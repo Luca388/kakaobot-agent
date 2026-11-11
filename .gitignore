@@ -11,3 +11,6 @@ __pycache__/
 *.md.bak
 .venv-kax/
 interview/live/
+
+# 대화 기록 (로컬)
+logs/

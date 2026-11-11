@@ -11,3 +11,4 @@ tests/
 *.md.bak
 vendor/
 .venv-kax/
+logs/

@@ -17,6 +17,7 @@ from types import SimpleNamespace
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault("MEDIA_ALLOW_PRIVATE", "1")  # 테스트 서버가 127.0.0.1이다
+os.environ.setdefault("TRANSCRIPT", "0")  # 테스트 대화는 기록하지 않는다
 os.environ.setdefault("STT", "0")  # 기본은 실제 Google 호출 없이. 받아쓰기는 SttTest에서 가짜로 확인
 
 import anthropic  # noqa: E402
@@ -59,6 +60,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 class MediaTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        media.ALLOW_PRIVATE = True  # 다른 테스트 파일이 media를 먼저 불러왔을 수 있다
         cls.folder = tempfile.TemporaryDirectory()
         for name, data in FILES.items():
             Path(cls.folder.name, name).write_bytes(data)
