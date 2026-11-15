@@ -111,7 +111,7 @@ func controls(_ window: AXUIElement) throws -> (composers: Int, tables: [AXUIEle
         if role == "AXTable" { tables.append(element); return }
         if ["AXRow", "AXCell"].contains(role) { return }
         if role == "AXTextArea" {
-            if try ["메시지 입력", "챗봇에게 메시지 입력", "Message", "Type a message", "Enter a message"].contains(string(element, "AXDescription")) {
+            if try ["메시지 입력", "챗봇에게 메시지 입력", "Message", "Type a message", "Enter a message"].contains(string(element, "AXDescription", optional: true)) {
                 composers += 1
             }
             return

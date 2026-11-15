@@ -19,9 +19,15 @@
    - 읽기 요청에 `tailRows`를 주면 마지막 N행만 읽는다 (기본 1000). 구방만 기준 24행 0.9초, 60행 4초.
    - kakaotalk-ax의 Python API는 이 값을 넘기지 않는다. `interview/helper.py`가 네이티브 읽기 도우미를 직접 부른다.
 
+4. 입력창 찾을 때 AXDescription 실패 허용 (2026-11-15, `ReadKakaoAX.swift` `controls`)
+   - 전송 직후 수십 초 동안 방 안의 어떤 AXTextArea가 AXDescription에 `-25200`(failure)을 돌려줘 읽기 전체가 `accessibility_read_failed_AXDescription_-25200`으로 멈췄다. 그래서 `ask`의 전송 확인이 실패하고 방이 `sending`에 남았다.
+   - 이 읽기를 `optional: true`로 바꿨다 (설명을 못 읽으면 입력창이 아닌 것으로 본다). 입력창이 정확히 1개인지 검사는 그대로다.
+   - `interview/helper.py`도 일시적인 읽기 실패(`accessibility_read_failed`, `transcript_changed_during_read`)면 0.8초 쉬고 최대 4번 읽는다.
+
 ## 알려진 한계 (원본 동작, `interview/helper.py`에서 처리)
 
 - 원본 전송 확인은 "텍스트가 정확히 1개 늘었는가"로 판단한다. 봇이 3초 안에 답하면 2개가 늘어 `outcome_unknown`이 된다. 도우미는 네이티브 전송을 직접 부르고, 보낸 문구가 내 쪽(right) 새 메시지로 나타났는지로 확인한다.
+- 도우미는 마지막으로 읽은 메시지 몇 개(side|본문)로 위치를 찾는다. 같은 문답이 그대로 반복되면("." 테스트에 "대회 일정이 아닙니다" 답) 새 메시지를 못 알아보고 `sending`/`waiting`에 남는다. 본선 질문은 매번 달라 문제없고, 테스트 뒤에는 상태를 손으로 `idle`로 돌린다.
 
 ## 원본 업데이트 받기
 

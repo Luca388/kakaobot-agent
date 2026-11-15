@@ -41,6 +41,8 @@ VERIFY_SECONDS = 6         # 보낸 문구가 화면에 나타나기를 기다�
 ANCHOR_SIZE = 8            # 마지막으로 읽은 위치를 기억하는 메시지 수
 TAIL_ROWS = 24             # 평소 읽는 최근 행 수 (24행 약 0.9초, 60행 약 4초)
 WIDE_ROWS = 150            # 마지막 읽은 위치가 24행 밖이면 이만큼 다시 읽는다
+READ_RETRIES = 4           # 일시적인 AX 읽기 실패 때 다시 읽는 횟수
+TRANSIENT_READ = ("accessibility_read_failed", "accessibility_batch_read_failed", "transcript_changed_during_read")
 QUOTA = re.compile(r"질문수\s*(\d+)\s*/\s*(\d+)")
 RATE = re.compile(r"지식발굴율\s*(\d+)\s*%")
 
@@ -104,11 +106,18 @@ def messages(room, tail=None):
         raise RuntimeError(f"방 열기 실패: {opened.get('reason') or opened.get('status')}")
     # 최근 TAIL_ROWS행만 읽는다 (vendor 수정: tailRows). 전체를 읽으면 방이 커질수록 느려진다.
     request = {"action": "read", "windowTitles": [room], "tailRows": tail or TAIL_ROWS}
-    done = subprocess.run([str(ax().build("read"))], input=json.dumps(request, ensure_ascii=False),
-                          capture_output=True, text=True, timeout=12)
-    data = json.loads(done.stdout or "{}")
+    # 전송 직후에는 입력창 AXDescription 읽기 실패(-25200)나 transcript_changed_during_read가
+    # 잠깐 난다 (2026-11-15 확인). 몇 번 쉬었다 다시 읽는다.
+    for attempt in range(READ_RETRIES):
+        done = subprocess.run([str(ax().build("read"))], input=json.dumps(request, ensure_ascii=False),
+                              capture_output=True, text=True, timeout=12)
+        data = json.loads(done.stdout or "{}")
+        reason = str(data.get("reason") or data.get("status"))
+        if data.get("status") == "ok" or not reason.startswith(TRANSIENT_READ):
+            break
+        time.sleep(0.8)
     if data.get("status") != "ok":
-        raise RuntimeError(f"읽기 실패: {data.get('reason') or data.get('status')}")
+        raise RuntimeError(f"읽기 실패: {reason}")
     result = []
     for item in (ax_row(row) for row in data["rows"]):
         if item["kind"] == "unclassified":
