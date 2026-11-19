@@ -12,3 +12,4 @@ tests/
 vendor/
 .venv-kax/
 logs/
+check_domain.py
