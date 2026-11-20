@@ -55,6 +55,7 @@ AI_TOP_100 [2026] 대회용 카카오톡 AI 에이전트. 카카오톡 봇 API(�
 - `knowledge/*.md`: 봇이 근거로 쓰는 사실 데이터. 기본은 모두 시스템 프롬프트에 붙는다
 - `knowledge.py`: 지식 모드. `KNOWLEDGE_MODE=hybrid`면 `knowledge/core.txt`의 파일만 붙이고 나머지는 검색 도구(`search_knowledge`, `read_knowledge`)와 미리 찾기로 읽는다. 테스트 `tests/test_knowledge.py`
 - `chat.py`: 카카오 없이 에이전트와 대화하는 로컬 CLI. `tests/*.txt`를 순서대로 보낼 수 있다.
+- `bench.py`: 셀프 채점(가벼운 버전). 시나리오 파일(chat.py 형식, `=` 줄은 기대)을 케이스별 병렬 실행해 답·시간 p95·글자 수·도구를 표로 (`logs/bench/`). `--judge`면 기대로 PASS/FAIL. 로컬 전용. 테스트 `tests/test_bench.py`
 - `check_domain.py`: 도메인 교체 뒤 예선 흔적·설정 어긋남 점검 (`--cloud`면 Cloud Run 환경변수·최소 인스턴스도). 로컬 전용.
 
 흐름: 웹훅 수신 → 즉시 `204` → `BackgroundTasks`에서 응답 생성 → `/v1/bot/callback`으로 답장.
@@ -102,7 +103,8 @@ API 자체의 제약:
 ```bash
 .venv/bin/uvicorn main:app --reload --port 8080
 .venv/bin/python chat.py
-.venv/bin/python -m unittest tests/test_media.py tests/test_bot_v2.py tests/test_knowledge.py
+.venv/bin/python -m unittest tests/test_media.py tests/test_bot_v2.py tests/test_knowledge.py tests/test_bench.py
+.venv/bin/python bench.py tests/지식질문.txt --judge
 ```
 
 ## GCP (Cloud Run)

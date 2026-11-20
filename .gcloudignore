@@ -13,3 +13,4 @@ vendor/
 .venv-kax/
 logs/
 check_domain.py
+bench.py
