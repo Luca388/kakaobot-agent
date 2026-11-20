@@ -88,7 +88,7 @@ API 자체의 제약:
 
 - 프로젝트 `kakaobot-513106`, 리전 `asia-northeast3`, 서비스 `kakaobot`
 - 과금: 인스턴스 기반 (`--no-cpu-throttling`). 1초 응답 제한 때문에 대회·심사 기간에는 최소 인스턴스 1.
-- **지금은 최소 인스턴스 0** (2026-11-11). **2026-11-20(본선 전날)에 1로 올린다.**
+- **지금은 최소 인스턴스 1** (2026-11-20 올림, 본선 대비). 대회가 끝나면 0으로 내린다 (아래 명령).
 - 최소 인스턴스는 **서비스 단위 `--min`**으로만 조정한다. 리비전 단위 `--min-instances`와 따로 논다.
   예선 뒤 `--min-instances 0`만 내리고 서비스의 `minScale: 1`이 남아, 10/31~11/11 인스턴스가 24시간 켜진 채 과금됐다.
   확인: `gcloud run services describe kakaobot --region asia-northeast3 --format=json | grep -i minScale` (안 나오면 0).
