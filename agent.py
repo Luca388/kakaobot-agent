@@ -9,6 +9,7 @@ from pathlib import Path
 import anthropic
 
 import domain
+import knowledge
 import media
 import transcript
 from tools import TOOLS, run_tool
@@ -40,10 +41,8 @@ def _get_client() -> anthropic.Anthropic:
 
 
 def _load_system() -> str:
-    parts = [(ROOT / "prompts" / "agent.md").read_text(encoding="utf-8")]
-    for path in sorted((ROOT / "knowledge").glob("*.md")):
-        parts.append(f"<knowledge file=\"{path.name}\">\n{path.read_text(encoding='utf-8')}\n</knowledge>")
-    return "\n\n".join(parts)
+    """행동 규칙 + 지식. 지식을 전부 붙일지 일부만 붙이고 검색하게 할지는 KNOWLEDGE_MODE (knowledge.py)."""
+    return (ROOT / "prompts" / "agent.md").read_text(encoding="utf-8") + "\n\n" + knowledge.load()
 
 
 SYSTEM = _load_system()
@@ -88,6 +87,20 @@ def _trim(messages: list) -> list:
             return messages[start:]
         start += 1
     return []
+
+
+def _last_user_text(messages: list) -> str:
+    """기록에서 가장 최근 고객 발화(도구 결과 제외)의 글."""
+    for message in reversed(messages):
+        content = message["content"]
+        if message["role"] != "user":
+            continue
+        if isinstance(content, str):
+            return content
+        texts = [b.get("text", "") for b in content if isinstance(b, dict) and b.get("type") == "text"]
+        if texts:
+            return " ".join(texts)
+    return ""
 
 
 def _strip_thinking(messages: list) -> list:
@@ -158,6 +171,10 @@ def reply(user_key: str, text: str) -> str:
         state = f"현재 시각: {now}"
         if ctx.get("tc_id"):
             state += f"\nTC ID {ctx['tc_id']}는 이미 저장됨 (set_test_case_id 호출 불필요)"
+        # hybrid 모드: 이번 메시지와 직전 고객 메시지로 지식을 미리 찾아 붙인다 (캐시 밖이라 매번 바뀌어도 된다)
+        retrieved = knowledge.prefetch(" ".join([_last_user_text(previous), text_only]))
+        if retrieved:
+            state += "\n\n" + retrieved
         system = system + [{"type": "text", "text": state}]
         tools_used, steps = [], []
         cache_read = cache_write = fresh_input = output = 0

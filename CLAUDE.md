@@ -32,7 +32,8 @@ AI_TOP_100 [2026] 대회용 카카오톡 AI 에이전트. 카카오톡 봇 API(�
 - `media.py`: 메시지 속 링크(사진·PDF·음성 등)를 서버가 받아 판별해 Claude 블록이나 설명 글로 바꾼다. 음성은 Google Speech-to-Text(`us`, `chirp_3`)로 받아쓴다. 테스트 `tests/test_media.py`
 - `kakao.py`: 메시지 콜백 API 호출 (표준 라이브러리 `urllib`)
 - `prompts/agent.md`: 봇 시스템 프롬프트 (행동 규칙)
-- `knowledge/*.md`: 봇이 근거로 쓰는 사실 데이터 (모두 시스템 프롬프트에 붙는다)
+- `knowledge/*.md`: 봇이 근거로 쓰는 사실 데이터. 기본은 모두 시스템 프롬프트에 붙는다
+- `knowledge.py`: 지식 모드. `KNOWLEDGE_MODE=hybrid`면 `knowledge/core.txt`의 파일만 붙이고 나머지는 검색 도구(`search_knowledge`, `read_knowledge`)와 미리 찾기로 읽는다. 테스트 `tests/test_knowledge.py`
 - `chat.py`: 카카오 없이 에이전트와 대화하는 로컬 CLI. `tests/*.txt`를 순서대로 보낼 수 있다.
 - `check_domain.py`: 도메인 교체 뒤 예선 흔적·설정 어긋남 점검 (`--cloud`면 Cloud Run 환경변수·최소 인스턴스도). 로컬 전용.
 
@@ -81,7 +82,7 @@ API 자체의 제약:
 ```bash
 .venv/bin/uvicorn main:app --reload --port 8080
 .venv/bin/python chat.py
-.venv/bin/python -m unittest tests/test_media.py tests/test_bot_v2.py
+.venv/bin/python -m unittest tests/test_media.py tests/test_bot_v2.py tests/test_knowledge.py
 ```
 
 ## GCP (Cloud Run)

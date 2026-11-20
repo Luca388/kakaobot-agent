@@ -11,6 +11,7 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
 import domain
+import knowledge
 
 logger = logging.getLogger(__name__)
 SPEC_PATH = Path(__file__).parent / "docs" / "action-openapi.json"
@@ -218,6 +219,11 @@ TOOLS.insert(1, {
     },
 })
 HANDLERS["calc_business_days"] = _calc_business_days
+
+# 지식 검색 도구는 KNOWLEDGE_MODE=hybrid일 때만 준다 (inline이면 도구 목록이 예선과 같다)
+if knowledge.mode() == "hybrid":
+    TOOLS.extend(knowledge.TOOL_SPECS)
+    HANDLERS.update(knowledge.HANDLERS)
 
 
 def run_tool(name: str, args: dict, ctx: dict) -> str:
