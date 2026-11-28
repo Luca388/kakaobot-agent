@@ -2,7 +2,7 @@
   "_설명": "대회 도메인마다 바뀌는 값. 본선 도메인이 정해지면 이 파일, knowledge/, prompts/, docs/action-openapi.json을 바꾼다. 같은 이름의 대문자 환경변수(STORY_DATE 등)가 있으면 그 값이 우선한다. 값의 근거는 예선(교동마을 산지직송) 자료.",
   "story_date": "2037-06-30",
   "action_api_base": "https://action-api.example.com",
-  "tc_header": "X-Aitop100-Test-Case-Id",
+  "tc_header": "X-Test-Case-Id",
   "holidays": [
     "2037-05-06", "2037-05-25", "2037-06-06", "2037-08-15", "2037-08-17", "2037-09-23",
     "2037-09-24", "2037-09-25", "2037-10-03", "2037-10-05", "2037-10-09", "2037-12-25"

@@ -1,0 +1,159 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "예시 액션 API",
+    "version": "0.1.0",
+    "description": "공개 저장소용 예시 명세입니다. 대회에서 쓴 실제 명세는 포함하지 않았습니다. tools.py는 이 파일의 paths를 읽어 도구를 자동으로 만듭니다."
+  },
+  "paths": {
+    "/api/orders/{order_no}": {
+      "get": {
+        "summary": "주문 조회",
+        "parameters": [
+          {
+            "name": "X-Test-Case-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order_no",
+            "in": "path",
+            "required": true,
+            "description": "주문번호",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/orders?phone=": {
+      "get": {
+        "summary": "전화번호로 주문 검색",
+        "parameters": [
+          {
+            "name": "X-Test-Case-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "phone",
+            "in": "query",
+            "required": true,
+            "description": "주문자 전화번호",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/orders/{order_no}/refunds": {
+      "post": {
+        "summary": "환불 신청 접수",
+        "parameters": [
+          {
+            "name": "X-Test-Case-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order_no",
+            "in": "path",
+            "required": true,
+            "description": "주문번호",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "description": "환불 사유"
+                  },
+                  "amount": {
+                    "type": "integer",
+                    "description": "환불 금액(원)"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/escalations": {
+      "post": {
+        "summary": "담당자 이관 접수",
+        "parameters": [
+          {
+            "name": "X-Test-Case-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "reason"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "description": "이관 사유와 확인한 사실 요약"
+                  },
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "긴급",
+                      "일반"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/action-data/reset": {
+      "post": {
+        "summary": "연습 데이터 초기화 (도구로 만들지 않음)",
+        "parameters": [
+          {
+            "name": "X-Test-Case-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

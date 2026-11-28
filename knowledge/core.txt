@@ -1,0 +1,3 @@
+# KNOWLEDGE_MODE=hybrid일 때 항상 프롬프트에 붙일 파일 (확장자 없이 한 줄에 하나)
+# 나머지 knowledge/*.md는 search_knowledge, read_knowledge 도구로 읽는다.
+예시-배송-정책
